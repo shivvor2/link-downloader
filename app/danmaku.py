@@ -257,6 +257,15 @@ def _has_cover(ffprobe, video):
         return False
 
 
+def _ffprobe_for(ffmpeg):
+    """和 ffmpeg 同目录的 ffprobe：Windows 是 ffprobe.exe，POSIX 是 ffprobe；
+    同目录没有时退回 PATH 里的 ffprobe。"""
+    sibling = os.path.join(os.path.dirname(ffmpeg), 'ffprobe' + ('.exe' if os.name == 'nt' else ''))
+    if os.path.isfile(sibling):
+        return sibling
+    return shutil.which('ffprobe') or shutil.which('ffprobe.exe') or sibling
+
+
 def burn(ffmpeg, video, ass_file, out_path, fps=60, duration=None, on_progress=None, should_stop=None):
     """把 ASS 弹幕按 fps 帧率画进视频；被取消时抛 InterruptedError。"""
     work = _work_dir(out_path)
@@ -264,13 +273,14 @@ def burn(ffmpeg, video, ass_file, out_path, fps=60, duration=None, on_progress=N
         # ass 滤镜对路径里的盘符冒号、方括号等很敏感：复制成简单文件名，并在临时目录里运行
         shutil.copyfile(ass_file, os.path.join(work, 'dm.ass'))
         tmp_out = os.path.join(work, 'out.mp4')
-        has_cover = _has_cover(os.path.join(os.path.dirname(ffmpeg), 'ffprobe.exe'), os.path.abspath(video))
+        ffprobe = _ffprobe_for(ffmpeg)
+        has_cover = _has_cover(ffprobe, os.path.abspath(video))
         # 弹幕只画到主画面上；原视频里嵌的封面（attached_pic）原样带过去，资源管理器里照样显示封面
         maps = ['-map', '0:v:0', '-map', '0:a?'] + (
             ['-map', '0:v:1', '-c:v:1', 'copy', '-disposition:v:1', 'attached_pic'] if has_cover else [])
         cmd = [ffmpeg, '-hide_banner', '-v', 'error', '-y', '-i', os.path.abspath(video), *maps,
                '-filter:v:0', f'fps={fps},ass=dm.ass',
-               *_encoder_args(os.path.join(os.path.dirname(ffmpeg), 'ffprobe.exe'), os.path.abspath(video), fps),
+               *_encoder_args(ffprobe, os.path.abspath(video), fps),
                '-c:a', 'copy', '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', tmp_out]
         proc = subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 creationflags=_NO_WINDOW | _LOW_PRIORITY, text=True, encoding='utf-8', errors='replace')
