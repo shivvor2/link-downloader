@@ -3,7 +3,11 @@
 B站登录、网站 Cookie 这类能直接当成账号用的东西不落明文：
 - Windows：用系统的 DPAPI 加密，只有当前 Windows 用户能解开（和谷歌云盘令牌、网盘账号同一种做法）。
 - 安卓：android_bridge 启动时用 set_backend() 装上 Kotlin 端的加解密（密钥在 Android Keystore 里，导不出来）。
-文件格式：4 字节标记 + 密文。读出来只放在内存里，不写临时文件。
+- 其它平台（Linux/WSL）：没有可用的系统加密后端，默认**拒绝**写入和读取明文凭据（MAGIC_PLAIN）。
+  只有显式设置 LINKDL_ALLOW_PLAINTEXT_CREDENTIALS=1 时才保留旧的明文行为：此时凭据以明文落盘，
+  任何能读到数据目录的进程/用户都能直接当账号使用；文件和目录会收紧为仅属主读写（0o600/0o700），
+  但这不等于加密。无头/开发环境确需明文时才开启，风险见 LINUX_CORE.md。
+文件格式：4 字节标记 + 密文（明文模式下为标记 + 原文）。读出来只放在内存里，不写临时文件。
 """
 import ctypes
 import http.cookiejar
@@ -12,7 +16,19 @@ import os
 import threading
 
 MAGIC = b'VDS1'             # 加密的
-MAGIC_PLAIN = b'VDS0'       # 这个平台没有可用的加密（只在开发环境里出现）
+MAGIC_PLAIN = b'VDS0'       # 明文（仅 LINKDL_ALLOW_PLAINTEXT_CREDENTIALS=1 时可用）
+
+_PLAINTEXT_ENV = 'LINKDL_ALLOW_PLAINTEXT_CREDENTIALS'
+
+
+def _plaintext_allowed():
+    """是否显式开启了明文凭据（只有 env 恰为 1 时）。"""
+    return (os.environ.get(_PLAINTEXT_ENV) or '').strip() == '1'
+
+
+def _is_plain_fallback():
+    """当前是否落在「没有加密后端」的明文路径上（无 Keystore 后端、不是 Windows）。"""
+    return not _backend and os.name != 'nt'
 
 _backend = None             # (加密函数, 解密函数)：bytes -> bytes
 _lock = threading.Lock()
@@ -55,12 +71,20 @@ def protect(data):
         return MAGIC + _backend[0](data)
     if os.name == 'nt':
         return MAGIC + dpapi(data, True)
+    if not _plaintext_allowed():
+        raise OSError(
+            f'当前平台没有可用的加密后端，拒绝以明文保存登录信息；如确需明文（风险：凭据未加密落盘），'
+            f'请显式设置 {_PLAINTEXT_ENV}=1 后重试（见 LINUX_CORE.md）')
     return MAGIC_PLAIN + data
 
 
 def unprotect(blob):
     head, body = blob[:4], blob[4:]
     if head == MAGIC_PLAIN:
+        if not _plaintext_allowed():
+            raise OSError(
+                f'拒绝读取明文登录信息文件；如确需读取（风险：凭据未加密），'
+                f'请显式设置 {_PLAINTEXT_ENV}=1 后重试（见 LINUX_CORE.md）')
         return body
     if head != MAGIC:
         raise ValueError('不是加密的登录信息文件')
@@ -73,14 +97,39 @@ def unprotect(blob):
 
 # ---------------------------------------------------------------- 文件
 def write(path, data):
-    """加密后写入（先写临时文件再替换，写到一半断电也不会坏）。"""
+    """加密后写入（先写临时文件再替换，写到一半断电也不会坏）。
+    明文 opt-in 模式下，文件收紧为 0o600、所在目录收紧为 0o700（仅属主读写）。"""
     blob = protect(data)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    plain = _is_plain_fallback()
+    dirname = os.path.dirname(path)
+    if dirname:
+        if plain:
+            os.makedirs(dirname, mode=0o700, exist_ok=True)
+            try:
+                os.chmod(dirname, 0o700)
+            except OSError:
+                pass
+        else:
+            os.makedirs(dirname, exist_ok=True)
     tmp = path + '.tmp'
     with _lock:
-        with open(tmp, 'wb') as f:
-            f.write(blob)
+        if plain:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'wb') as f:
+                f.write(blob)
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+        else:
+            with open(tmp, 'wb') as f:
+                f.write(blob)
         os.replace(tmp, path)
+        if plain:
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
 
 
 def read(path):

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 
 from . import bilibili, collection, core_update, danmaku, runtime_update, secure_store
-from .config import DATA, FILENAME_TEMPLATES, ROOT, ffmpeg_dir
+from .config import DATA, FILENAME_TEMPLATES, ROOT, executable_name, ffmpeg_dir, ffmpeg_path
 
 # yt-dlp 首次导入较慢（冷启动可达数秒），延迟到第一次使用或后台预加载时再导入，让窗口先显示出来
 _yt = None
@@ -214,7 +214,9 @@ class _Logger:
 
 def _find_js_runtimes(verify=True):
     """电脑上能用的 JS 运行时（YouTube 的验证要用）。优先级：数据目录里按需下载的 Deno > 程序目录 > 系统 PATH。
-    verify=False：只看有没有，不核对 deno.exe 的哈希（界面线程里显示状态用，核对要读 100 多 MB）。"""
+    verify=False：只看有没有，不核对运行时二进制的哈希（界面线程里显示状态用，核对要读 100 多 MB）。
+    自带的运行时按平台后缀找（Windows 的 deno.exe / node.exe，POSIX 无后缀），没有时靠系统 PATH
+    里的 Deno / Node / Bun（Linux/WSL 不自动下载 Deno，见 LINUX_CORE.md）。"""
     runtimes = {}
     deno = None
     if runtime_update.supported():
@@ -224,10 +226,10 @@ def _find_js_runtimes(verify=True):
     for name in ('deno', 'node', 'bun'):
         if name in runtimes:
             continue
-        bundled = os.path.join(ROOT, 'runtime', f'{name}.exe')
+        bundled = os.path.join(ROOT, 'runtime', executable_name(name))
         if os.path.isfile(bundled):
             runtimes[name] = {'path': bundled}
-        elif shutil.which(name):
+        elif shutil.which(name) or shutil.which(executable_name(name)):
             runtimes[name] = {}
     return runtimes
 
@@ -1639,8 +1641,9 @@ class DownloadManager:
             task.burned_path = out
             task.extras.append('burned')
             return
-        ff = os.path.join(ffmpeg_dir() or '', 'ffmpeg.exe')
-        if not os.path.isfile(ff):
+        # ffmpeg 走共享解析：Windows 自带 ffmpeg.exe，POSIX 用 PATH 里的系统 ffmpeg（不写死 .exe）
+        ff = ffmpeg_path()
+        if not ff:
             return
         fps = s.danmaku_fps if s.danmaku_fps in (60, 120) else 60
         if fps > 60 and s.danmaku_4k_60:
