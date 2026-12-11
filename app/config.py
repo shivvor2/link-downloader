@@ -14,7 +14,11 @@ def app_root():
 
 def data_root():
     """用户数据目录 %APPDATA%\\VideoDownloader：设置、下载历史、未完成的任务、网站登录信息、头像、日志、内核更新。
-    装在 Program Files 里也能写；卸载 / 升级软件不会丢。B站登录和网盘账号本来就在这里。"""
+    装在 Program Files 里也能写；卸载 / 升级软件不会丢。B站登录和网盘账号本来就在这里。
+    LINKDL_DATA_DIR 非空时覆盖默认目录（Linux/WSL 无头核心、便携运行、测试用），见 LINUX_CORE.md。"""
+    override = (os.environ.get('LINKDL_DATA_DIR') or '').strip()
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
     return os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'VideoDownloader')
 
 
@@ -218,8 +222,53 @@ class Settings:
         os.replace(tmp, CONFIG_PATH)
 
 
+def executable_name(name):
+    """当前平台的可执行文件名：Windows 带 .exe，其它平台不带。入参带不带 .exe 都行。"""
+    base = name[:-4] if name.lower().endswith('.exe') else name
+    return base + ('.exe' if os.name == 'nt' else '')
+
+
+def find_executable(name, dirs=()):
+    """共享可执行文件解析：先在 dirs 里找（平台后缀名，如自带的 ffmpeg 文件夹），再走系统 PATH。
+    找到返回完整路径，找不到返回 None。Windows 保持原有自带优先行为；POSIX 上自带目录里
+    是无后缀的 ffmpeg/ffprobe，没有时自动落到 PATH 里的系统 ffmpeg/ffprobe（见 LINUX_CORE.md）。"""
+    exe = executable_name(name)
+    for d in dirs or ():
+        if not d:
+            continue
+        cand = os.path.join(d, exe)
+        if os.path.isfile(cand):
+            return cand
+    found = shutil.which(exe)
+    if found:
+        return found
+    return shutil.which(name) if name != exe else None
+
+
+# 同义别名，调用处按习惯选一个
+resolve_executable = find_executable
+
+
+def _ffmpeg_dirs():
+    return (os.path.join(ROOT, 'ffmpeg'), os.path.join(getattr(sys, '_MEIPASS', ROOT), 'ffmpeg'))
+
+
+def ffmpeg_path():
+    """ffmpeg 的完整路径：Windows 自带的 ffmpeg.exe 优先，POSIX 走 PATH 里的系统 ffmpeg。"""
+    return find_executable('ffmpeg', _ffmpeg_dirs())
+
+
+def ffprobe_path():
+    """ffprobe 的完整路径：和 ffmpeg_path 一样，自带优先、PATH 兜底。"""
+    return find_executable('ffprobe', _ffmpeg_dirs())
+
+
 def ffmpeg_dir():
-    for d in (os.path.join(ROOT, 'ffmpeg'), os.path.join(getattr(sys, '_MEIPASS', ROOT), 'ffmpeg')):
-        if os.path.isfile(os.path.join(d, 'ffmpeg.exe')):
+    """ffmpeg 所在目录（yt-dlp 的 ffmpeg_location 要目录或文件路径）。
+    Windows：自带的 ffmpeg 文件夹（保持原有行为）。POSIX：自带目录没有时返回 PATH 里
+    系统 ffmpeg 所在的目录，没有则 None。"""
+    for d in _ffmpeg_dirs():
+        if os.path.isfile(os.path.join(d, executable_name('ffmpeg'))):
             return d
-    return None
+    found = shutil.which(executable_name('ffmpeg')) or shutil.which('ffmpeg')
+    return os.path.dirname(found) if found else None
