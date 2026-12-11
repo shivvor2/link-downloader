@@ -27,7 +27,7 @@ if _ROOT not in sys.path:
 if not (os.environ.get('LINKDL_DATA_DIR') or '').strip():
     os.environ['LINKDL_DATA_DIR'] = tempfile.mkdtemp(prefix='vd-linux-core-test-')
 
-from app import config, core, danmaku, secure_store  # noqa: E402
+from app import bilibili, config, core, danmaku, secure_store  # noqa: E402
 
 
 def _touch(path):
@@ -60,6 +60,29 @@ def _reloaded_config(updates, removals=()):
             else:
                 os.environ[k] = v
         importlib.reload(config)
+
+
+@contextlib.contextmanager
+def _reloaded_bilibili(updates, removals=()):
+    """在给定环境下依次重载 app.config 和 app.bilibili（后者从 config 取数据目录），
+    结束后恢复原环境并再次重载两者。不碰任何真实凭据文件，只检查模块级路径常量。"""
+    keys = set(updates) | set(removals)
+    saved = {k: os.environ.get(k) for k in keys}
+    try:
+        for k in removals:
+            os.environ.pop(k, None)
+        os.environ.update(updates)
+        importlib.reload(config)
+        importlib.reload(bilibili)
+        yield bilibili
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        importlib.reload(config)
+        importlib.reload(bilibili)
 
 
 # ---------------------------------------------------------------- 可执行文件发现
@@ -136,6 +159,33 @@ class DataDirOverrideTest(unittest.TestCase):
                 self.assertEqual(cfg.CONFIG_PATH, os.path.join(target, 'config.json'))
             # 恢复后回到导入时的数据目录（本测试文件顶部的临时目录）
             self.assertNotEqual(config.DATA, target)
+
+
+# ---------------------------------------------------------------- B站登录文件跟随数据目录
+
+class BilibiliDataDirTest(unittest.TestCase):
+    def test_cookie_and_meta_paths_follow_linkdl_data_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, 'bili-data')
+            with _reloaded_bilibili({'LINKDL_DATA_DIR': target}) as bili:
+                self.assertEqual(bili.DATA_DIR, target)
+                self.assertEqual(bili.DATA_DIR, config.DATA)
+                self.assertEqual(bili.COOKIE_PATH, os.path.join(target, 'bilibili.bin'))
+                self.assertEqual(bili.META_PATH, os.path.join(target, 'bilibili_meta.bin'))
+            # 环境恢复后不再指向刚才的临时目录
+            self.assertNotEqual(bilibili.DATA_DIR, target)
+            self.assertNotEqual(bilibili.COOKIE_PATH, os.path.join(target, 'bilibili.bin'))
+            self.assertNotEqual(bilibili.META_PATH, os.path.join(target, 'bilibili_meta.bin'))
+
+    def test_cookie_and_meta_paths_default_without_override(self):
+        # 未设置 LINKDL_DATA_DIR 时保持原有默认：%APPDATA%\VideoDownloader（Linux 上即 ~/VideoDownloader）
+        with tempfile.TemporaryDirectory() as appdata:
+            with _reloaded_bilibili({'APPDATA': appdata}, removals=('LINKDL_DATA_DIR',)) as bili:
+                default = os.path.join(appdata, 'VideoDownloader')
+                self.assertEqual(bili.DATA_DIR, default)
+                self.assertEqual(bili.DATA_DIR, config.DATA)
+                self.assertEqual(bili.COOKIE_PATH, os.path.join(default, 'bilibili.bin'))
+                self.assertEqual(bili.META_PATH, os.path.join(default, 'bilibili_meta.bin'))
 
 
 # ---------------------------------------------------------------- 明文凭据 opt-in
