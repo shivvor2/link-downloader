@@ -12,7 +12,7 @@
 
 如果您认为本仓库中的任何内容侵犯了您的合法权益，请发送邮件至 **[sen532231@gmail.com](mailto:sen532231@gmail.com)**。请尽可能在邮件中说明涉嫌侵权的具体内容、权利依据及有效联系方式，以便核实处理。
 
-免费的分享链接解析 / 下载工具：粘贴分享链接（或整段分享文本）就能下载——
+## 免费的分享链接解析 / 下载工具：粘贴分享链接（或整段分享文本）就能下载——
 
 - **视频**：抖音、快手、B站、YouTube、X、TikTok 等上千个网站，选清晰度下载；B站 UP 主主页、收藏夹可以整个列出来勾选（2.7 起）；
 - **图文**（2.7 起）：抖音、X、Instagram、小红书等的图文帖，一个帖子里的图片（和实况视频）一次下完；
@@ -39,13 +39,31 @@
 
 - **电脑版（推荐）**：`LinkDownloader-x.x.x-windows-setup.exe` 安装包，双击安装，装好后桌面和开始菜单里都有「链接解析下载器」
   （Windows 10/11，不需要管理员权限；以后有新版时软件左下角会提示，点「下载并安装」就能升级）
-- **电脑版（免安装）**：`LinkDownloader-x.x.x-windows.zip`，**解压整个文件夹**后双击 `链接解析下载器.exe`
+- **电脑版（免安装）**：`LinkDownloader-x.x.x-windows.zip`，**解压整个文件夹**后双击 `LinkDownloader.exe`
 
   两种版本的设置、历史记录、登录信息、头像都保存在 `%APPDATA%\VideoDownloader`，卸载、升级、换版本都不会丢。
   从 2.0 及更早的版本升级：新版第一次打开时会自动搬过来；如果新版装在了别的地方，在 设置 → 关于 →「导入旧版数据…」里选旧版所在的文件夹。
 - **安卓版**：`LinkDownloader-x.x.x-android.apk`（1.x 版叫 `VideoDownloader-x.x.x-android.apk`），手机下载后点击安装，可以直接覆盖升级
 
 程序没有代码签名，Windows 若提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
+
+## Headless / CLI 使用方式
+
+不想开界面、只想在终端里解析或下载视频时，用同一个 `LinkDownloader.exe` 加 `--cli` 参数即可（不另生成第二个可执行文件）。在终端里运行：
+
+```bat
+LinkDownloader.exe --cli parse "把分享文本粘贴进来 https://example.com/video"
+LinkDownloader.exe --cli parse "https://example.com/video" --json
+LinkDownloader.exe --cli download "https://example.com/video" --output-dir ./Downloads
+```
+
+从源码运行（Windows）：先按 [HEADLESS.md](HEADLESS.md) 用 uv 建好 `.venv-headless`，再直接调用它的解释器：
+
+```bat
+.venv-headless\Scripts\python.exe -m app.cli parse "https://example.com/video" --json
+```
+
+`--json` 时 stdout 只输出一份 JSON，日志在 stderr；人类可读模式直接打印简短行。下载目录优先级是 `--output-dir` > 环境变量 `LINKDL_DOWNLOAD_DIR` > 设置里的下载目录 > `~/Downloads/link-downloader`。完整说明（安装依赖、编码约定、JSON 格式、交互式 CMD 的注意事项）见 [HEADLESS.md](HEADLESS.md)。
 
 ## 安卓版
 
@@ -93,7 +111,7 @@
 | 方式 | 说明 |
 | --- | --- |
 | 双击 `启动.bat` | 源码版，用项目里的 `.venv` 运行，可在设置里在线更新解析内核；第一次运行会先编译网盘引擎（需要 [Go](https://go.dev/dl/)） |
-| `dist\链接解析下载器\链接解析下载器.exe` | 打包版（`打包.bat` 生成），整个 `链接解析下载器` 文件夹可以拷到别的电脑直接用 |
+| `dist\链接解析下载器\LinkDownloader.exe` | 打包版（`打包.bat` 生成），整个 `链接解析下载器` 文件夹可以拷到别的电脑直接用 |
 | `dist\installer\LinkDownloader-x.x.x-windows-setup.exe` | 安装包（`打包.bat` 最后一步用 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 生成，配置在 `installer.iss`） |
 
 ## 使用
@@ -101,7 +119,7 @@
 界面向 Claude 应用看齐：左边侧边栏（解析新链接 / 下载 / 历史记录 / 最近下载），中间是大输入框，支持浅色 / 深色（默认跟随系统，
 设置 → 常规 → 主题）。在 设置 → 常规 填上称呼，首页会显示「晚上好，xxx」。
 
-1. 复制视频或网盘的分享链接（App 里“复制链接”得到的整段文字也行），粘贴到输入框，按 **Enter**（或点右下角橙色箭头）解析，Shift+Enter 换行。
+1. 复制视频或网盘的分享链接（App 里“复制链接”得到的整段文字也行；B站 视频只粘贴 BV 号也可以），粘贴到输入框，按 **Enter**（或点右下角橙色箭头）解析，Shift+Enter 换行。
    视频和网盘链接可以混在一起粘贴，软件会自动分开处理（网盘见下面的「网盘分享」）。
    - 复制链接后切回本窗口，输入框上方会提示「剪贴板里有新链接」，点「解析」即可（打开软件时不会自动解析）。
    - 一次可以粘贴多条，自动提取其中所有链接；输入框左下角的 **+** 还可以从文本文件导入链接。

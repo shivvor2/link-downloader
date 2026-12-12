@@ -1,0 +1,60 @@
+#!/bin/sh
+# POSIX launcher for the link-downloader headless CLI (Linux / WSL / macOS).
+#
+# Runs the repo's Python module without installing anything:
+#     ./link-downloader parse "https://example.com/video"
+#     ./link-downloader download "https://example.com/v" --output-dir ./Downloads
+#
+# Interpreter: $LINKDL_PYTHON if set, otherwise the repo's
+# .venv-headless/bin/python (create it per HEADLESS.md / LINUX_CORE.md).
+# PYTHONPATH is set to the repo root (any existing value is preserved,
+# appended after the repo root). The caller's working directory is kept,
+# so relative paths (e.g. --output-dir ./Downloads) stay relative to the
+# caller, and every argument is passed through unchanged.
+#
+# This is a source-checkout launcher only: it needs the repo files next
+# to it plus a Python interpreter, and it is not a packaged/installed
+# executable. See LINUX_CORE.md.
+
+# Resolve the repo root from this script's own location (not the caller's
+# cwd), so the launcher works from any directory and through paths with
+# spaces or Unicode. If invoked by bare name via PATH, resolve via PATH.
+script=$0
+case $script in
+    */*) ;;
+    *)
+        script=$(command -v -- "$script" 2>/dev/null) || script=$0
+        ;;
+esac
+
+# Follow symlinks (best effort; readlink without -f is portable).
+while [ -h "$script" ]; do
+    link=$(readlink "$script") || break
+    case $link in
+        /*) script=$link ;;
+        *)  script=$(dirname -- "$script")/$link ;;
+    esac
+done
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$script")" 2>/dev/null && pwd) || {
+    printf '%s\n' "link-downloader: cannot locate launcher directory" >&2
+    exit 127
+}
+
+python=${LINKDL_PYTHON:-"$script_dir/.venv-headless/bin/python"}
+
+if [ ! -x "$python" ]; then
+    printf '%s\n' "link-downloader: interpreter not found or not executable: $python" >&2
+    printf '%s\n' "  Create the headless venv (see HEADLESS.md), or set LINKDL_PYTHON to a Python interpreter." >&2
+    exit 127
+fi
+
+# PYTHONPATH: repo root first, preserving any existing value after it.
+if [ -n "${PYTHONPATH:-}" ]; then
+    PYTHONPATH="$script_dir:$PYTHONPATH"
+else
+    PYTHONPATH="$script_dir"
+fi
+export PYTHONPATH
+
+exec "$python" -m app.cli "$@"
