@@ -4,9 +4,11 @@ Run link-downloader without the GUI, from a terminal. The headless CLI
 covers **video links only**: cloud-drive (网盘) links, Telegram chats,
 and torrent/magnet links are handled by the GUI app, not here.
 
-There is no second executable and no POSIX launcher script: the CLI is
-the same `LinkDownloader.exe` with `--cli` (packaged build), or the
-project's `.venv-headless` Python run directly (source, Windows/POSIX).
+There is no second executable: the CLI is the same `LinkDownloader.exe`
+with `--cli` (packaged build), or the project's `.venv-headless` Python
+run directly (source, Windows/POSIX). On POSIX source, the repo-root
+`./link-downloader` launcher (see §3 below; details in `LINUX_CORE.md`)
+is just a shortcut for that direct invocation — no extra dependency.
 
 ## 1. Installed / portable exe (Windows)
 
@@ -40,12 +42,25 @@ the venv interpreter directly — this exact path, no activation needed:
 
 ## 3. POSIX source
 
-No launcher script is provided yet; call the venv Python directly:
+The repo-root POSIX launcher does the same thing — it `exec`s the
+venv Python as `python -m app.cli` with your arguments unchanged,
+keeps your working directory (so `./Downloads` stays relative to you),
+puts the repo root on `PYTHONPATH`, and uses `.venv-headless/bin/python`
+by default (override with `LINKDL_PYTHON`; missing/non-executable
+interpreter exits 127 with a message on stderr):
+
+```sh
+./link-downloader parse "https://example.com/video"
+./link-downloader parse "https://example.com/video" --json
+./link-downloader download "https://example.com/v" --output-dir ./Downloads
+LINKDL_PYTHON=/usr/bin/python3 ./link-downloader parse "https://example.com/video"
+```
+
+It is a source-checkout launcher only (needs the repo + venv next to
+it), not a packaged installer. The direct form below is equivalent:
 
 ```sh
 .venv-headless/bin/python -m app.cli parse "https://example.com/video"
-.venv-headless/bin/python -m app.cli parse "https://example.com/video" --json
-.venv-headless/bin/python -m app.cli download "https://example.com/v" --output-dir ./Downloads
 ```
 
 ## Setup (uv, Python 3.12)
