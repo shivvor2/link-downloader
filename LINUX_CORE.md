@@ -2,7 +2,7 @@
 
 在 Linux 或 WSL（Windows Subsystem for Linux）里只跑共享核心
 （`app/config.py`、`app/core.py`、`app/secure_store.py` 等），不带 Windows GUI。
-本 PR 只改核心兼容性，不增加 CLI 入口、不改 Windows 行为。
+本分支在既有 CLI 入口之外补充核心兼容性与 POSIX 启动器，不改 Windows 行为。
 
 ## 前提
 
